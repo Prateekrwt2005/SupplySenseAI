@@ -267,7 +267,7 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
               </div>
               <div className="flex justify-between text-zinc-400">
                 <span>Features Evaluated:</span>
-                <span className="text-zinc-200">14 Verified Indicators</span>
+                <span className="text-zinc-200 font-bold text-emerald-400">8 Pre-Fulfillment (Leakage-Free)</span>
               </div>
             </div>
           </div>
@@ -302,6 +302,35 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
                 <div key={label} className="flex justify-between pb-1.5 border-b border-zinc-800/60 last:border-0 last:pb-0">
                   <span className="text-zinc-400">{label}:</span>
                   <span className={cls}>{val}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 8 Leakage-Free Pre-Fulfillment Features Card */}
+          <div className="human-card rounded-lg p-5 border-zinc-800 text-xs space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+              <h4 className="font-bold text-white uppercase tracking-wider flex items-center gap-2 text-[11px] font-mono">
+                <Cpu className="w-3.5 h-3.5 text-emerald-400" />
+                8 Pre-Fulfillment Model Features
+              </h4>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60 font-semibold">
+                Random Forest
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              Order dispatch features evaluated by Random Forest without post-fulfillment leakage.
+            </p>
+            <div className="space-y-2 text-zinc-300">
+              {(feat.retained_features_8 || []).map((f, i) => (
+                <div key={i} className="flex items-center justify-between pb-1.5 border-b border-zinc-800/60 last:border-0 last:pb-0 text-[11px]">
+                  <span className="text-zinc-400 font-medium">#{i+1} {f.label}:</span>
+                  <div className="flex items-center gap-1.5 font-mono">
+                    <span className="text-white font-semibold">{f.value}</span>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-400">
+                      {f.status}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -368,9 +397,12 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
             </div>
 
             <div className="mt-4 pt-3 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500 font-mono">
-              <span>*Values reflect marginal log-odds contribution per node attribute.</span>
+              <span>*TreeSHAP attribution values reflect marginal log-odds contribution per feature.</span>
               <span className="text-zinc-300 font-semibold">
-                Total: {risk.risk_score > 75 ? '+0.95' : risk.risk_score > 50 ? '+0.52' : risk.risk_score > 25 ? '+0.28' : '−0.14'}
+                Total Attribution: {(() => {
+                  const sum = shap.reduce((acc, d) => acc + (d.direction === 'increases_risk' ? Math.abs(d.impact) : -Math.abs(d.impact)), 0);
+                  return `${sum >= 0 ? '+' : ''}${sum.toFixed(3)}`;
+                })()}
               </span>
             </div>
           </div>

@@ -10,20 +10,26 @@ import {
   X, 
   Map as MapIcon, 
   LayoutList, 
-  Columns 
+  Columns,
+  Navigation,
+  CheckCircle2
 } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
 import GlobalRouteMap from '../components/GlobalRouteMap';
 import fallbackData from '../data/fallbackData.json';
 import { fetchShipments, fetchDisruptions, createDisruptionEvent } from '../services/api';
-import { getShipmentsData } from '../utils/riskSynthesis';
+import { getShipmentsData, recordMitigationDecision } from '../utils/riskSynthesis';
 
 export default function ShipmentsRoutes({ onNavigateToAnalysis }) {
   const [shipments, setShipments] = useState(() => getShipmentsData());
   const [disruptions, setDisruptions] = useState(() => fallbackData.disruption_events || []);
   const [filterMode, setFilterMode] = useState('ALL');
+  const [filterRisk, setFilterRisk] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL');
   const [viewMode, setViewMode] = useState('UNIFIED'); // 'UNIFIED', 'MAP', 'TABLE'
   const [activeMapShipmentId, setActiveMapShipmentId] = useState(null);
+  const [compareShipment, setCompareShipment] = useState(null);
+  const [routeToast, setRouteToast] = useState(null);
   const [showAddEventModal, setShowAddEventModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newEvent, setNewEvent] = useState({
@@ -92,9 +98,36 @@ export default function ShipmentsRoutes({ onNavigateToAnalysis }) {
     }
   };
 
-  const filtered = shipments.filter(
-    (s) => filterMode === 'ALL' || s.transport_mode === filterMode
-  );
+  const filtered = shipments.filter((s) => {
+    const matchesMode = filterMode === 'ALL' || s.transport_mode === filterMode;
+    const score = Math.round((s.route_risk || 0.3) * 100);
+    const matchesRisk =
+      filterRisk === 'ALL' ||
+      (filterRisk === 'CRITICAL' && score > 70) ||
+      (filterRisk === 'MEDIUM' && score > 40 && score <= 70) ||
+      (filterRisk === 'LOW' && score <= 40);
+    const isDelayed = s.status === 'Delayed' || s.status === 'Severely Delayed';
+    const matchesStatus =
+      filterStatus === 'ALL' ||
+      (filterStatus === 'DELAYED' && isDelayed) ||
+      (filterStatus === 'ON_TIME' && !isDelayed);
+    return matchesMode && matchesRisk && matchesStatus;
+  });
+
+  const handleActivateAltRoute = (shp, alt) => {
+    recordMitigationDecision({
+      actionId: `ALT-${shp.shipment_id}`,
+      title: `Reroute ${shp.shipment_id} via ${alt.name}`,
+      category: 'ROUTE ACTION',
+      target: `${shp.shipment_id} (${shp.origin} → ${shp.destination})`,
+      status: 'Applied',
+      rationale: `Diverted from primary lane (${alt.riskPct}% risk vs ${Math.round((shp.route_risk || 0.45) * 100)}% primary risk).`,
+      impact: `${alt.transitDays}d transit (${alt.costLabel})`
+    });
+    setCompareShipment(null);
+    setRouteToast(`Route contingency activated: ${shp.shipment_id} diverted to ${alt.name}`);
+    setTimeout(() => setRouteToast(null), 5000);
+  };
 
   const handleFocusRouteOnMap = (shipmentId) => {
     setActiveMapShipmentId(shipmentId);
@@ -168,8 +201,49 @@ export default function ShipmentsRoutes({ onNavigateToAnalysis }) {
             <option value="Maritime">Maritime (Ocean)</option>
             <option value="Air Freight">Air Freight</option>
           </select>
+
+          <select
+            value={filterRisk}
+            onChange={(e) => setFilterRisk(e.target.value)}
+            className="bg-zinc-950 border border-zinc-700 rounded px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-white font-medium"
+          >
+            <option value="ALL">All Risk Levels</option>
+            <option value="CRITICAL">Critical (&gt;70%)</option>
+            <option value="MEDIUM">Medium (41-70%)</option>
+            <option value="LOW">Low (&le;40%)</option>
+          </select>
+
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="bg-zinc-950 border border-zinc-700 rounded px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-white font-medium"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="DELAYED">Delayed / At Risk</option>
+            <option value="ON_TIME">In Transit / On Schedule</option>
+          </select>
+
+          <button
+            onClick={() => setCompareShipment(shipments[0])}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-emerald-400 text-xs font-bold transition-all font-mono"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            Compare Alt Routes
+          </button>
         </div>
       </div>
+
+      {routeToast && (
+        <div className="p-3.5 rounded-lg bg-emerald-950/40 border border-emerald-500/50 flex items-center justify-between text-xs text-emerald-300 font-mono">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{routeToast}</span>
+          </div>
+          <button onClick={() => setRouteToast(null)} className="text-zinc-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* ── Interactive Dark Theme World Route Map ── */}
       {(viewMode === 'UNIFIED' || viewMode === 'MAP') && (
@@ -346,6 +420,12 @@ export default function ShipmentsRoutes({ onNavigateToAnalysis }) {
                         </td>
                         <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <button
+                            onClick={() => setCompareShipment(s)}
+                            className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-amber-400 hover:text-amber-300 text-[11px] font-semibold transition-all border border-zinc-800"
+                          >
+                            Alt Routes
+                          </button>
+                          <button
                             onClick={() => handleFocusRouteOnMap(s.shipment_id)}
                             className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-emerald-400 hover:text-emerald-300 text-[11px] font-semibold transition-all border border-zinc-800"
                           >
@@ -366,6 +446,138 @@ export default function ShipmentsRoutes({ onNavigateToAnalysis }) {
             </div>
           </div>
         </>
+      )}
+
+      {/* Alternate Route Comparison Modal */}
+      {compareShipment && (
+        <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="human-card rounded-lg p-6 border-zinc-700 max-w-4xl w-full space-y-5 bg-[#11141c] my-8 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div className="flex items-center gap-2">
+                <Navigation className="w-4 h-4 text-emerald-400" />
+                <div>
+                  <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                    Alternate Route Comparison — {compareShipment.shipment_id}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 font-mono">
+                    {compareShipment.origin} &rarr; {compareShipment.destination} | Simulated Corridor Trade-Off Matrix
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setCompareShipment(null)}
+                className="text-zinc-400 hover:text-white p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const baseRisk = Math.round((compareShipment.route_risk || 0.5) * 100);
+              const isAir = compareShipment.transport_mode === 'Air Freight';
+              const options = [
+                {
+                  id: 'PRIMARY',
+                  name: isAir ? 'Primary Direct Air Corridor' : 'Primary Maritime Lane (Suez / Pacific Direct)',
+                  mode: compareShipment.transport_mode || 'Maritime',
+                  distanceKm: isAir ? '11,400 km' : '18,900 km',
+                  transitDays: isAir ? 4 : 24 + (compareShipment.delay_days || 0),
+                  riskPct: baseRisk,
+                  costLabel: 'Baseline (1.0x)',
+                  badge: 'Current Active',
+                  pros: 'Lowest baseline freight rate',
+                  cons: compareShipment.disruption_cause || 'Exposed to active corridor chokepoints'
+                },
+                {
+                  id: 'ALT_MARITIME',
+                  name: 'Cape of Good Hope / Southern Ocean Bypass',
+                  mode: 'Maritime Diversion',
+                  distanceKm: '23,800 km',
+                  transitDays: 31,
+                  riskPct: Math.max(18, Math.round(baseRisk * 0.55)),
+                  costLabel: '+18% Bunker Surcharge',
+                  badge: 'Low Chokepoint Risk',
+                  pros: 'Bypasses Red Sea & Suez conflict chokepoints',
+                  cons: '+7 days sailing duration & higher fuel surcharge'
+                },
+                {
+                  id: 'ALT_AIR',
+                  name: 'Expedited First-Class Air Freight Contingency',
+                  mode: 'Air Freight',
+                  distanceKm: '11,200 km',
+                  transitDays: 3,
+                  riskPct: Math.max(12, Math.round(baseRisk * 0.28)),
+                  costLabel: '+240% Freight Premium',
+                  badge: 'Fastest / Lowest Risk',
+                  pros: 'Eliminates maritime port congestion & canal delays (-14.69 pp validated SLA gain)',
+                  cons: 'High per-kg air cargo cost; reserve for critical components'
+                }
+              ];
+
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {options.map((opt) => (
+                    <div
+                      key={opt.id}
+                      className={`p-4 rounded-lg border flex flex-col justify-between space-y-4 ${
+                        opt.id === 'PRIMARY'
+                          ? 'bg-zinc-950 border-zinc-800'
+                          : 'bg-zinc-900/50 border-zinc-700/80 hover:border-emerald-500/50 transition-all'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">
+                            {opt.badge}
+                          </span>
+                          <RiskBadge level={opt.riskPct > 70 ? 'Critical' : opt.riskPct > 40 ? 'Medium' : 'Low'} score={opt.riskPct} />
+                        </div>
+                        <h4 className="text-xs font-bold text-white leading-snug">{opt.name}</h4>
+
+                        <div className="space-y-1.5 text-[11px] font-mono border-t border-zinc-800/80 pt-2.5">
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Mode:</span>
+                            <span className="text-white">{opt.mode}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Distance:</span>
+                            <span className="text-zinc-200">{opt.distanceKm}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Est. Transit:</span>
+                            <span className="text-white font-bold">{opt.transitDays} days</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Cost Index:</span>
+                            <span className="text-amber-300">{opt.costLabel}</span>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] space-y-1 pt-1">
+                          <p className="text-emerald-400">✓ {opt.pros}</p>
+                          <p className="text-zinc-400">• {opt.cons}</p>
+                        </div>
+                      </div>
+
+                      {opt.id !== 'PRIMARY' ? (
+                        <button
+                          onClick={() => handleActivateAltRoute(compareShipment, opt)}
+                          className="w-full py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono text-xs transition-colors"
+                        >
+                          Activate This Route
+                        </button>
+                      ) : (
+                        <div className="w-full py-2 rounded bg-zinc-900 border border-zinc-800 text-zinc-500 text-center font-mono text-xs">
+                          Currently Assigned
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
       )}
 
       {/* Report Disruption Modal */}

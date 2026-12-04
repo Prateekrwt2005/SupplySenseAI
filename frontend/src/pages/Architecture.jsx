@@ -94,8 +94,7 @@ export default function Architecture() {
 
   useEffect(() => {
     // Try to load live results from API, fall back to static
-    fetch('http://localhost:5000/api/model-report')
-      .then(r => r.json())
+    fetchModelReport()
       .then(data => {
         if (data && data.models && !data.status) {
           setEvalResults(data);

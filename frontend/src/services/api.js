@@ -1,6 +1,6 @@
 import axios from 'axios';
 import fallbackData from '../data/fallbackData.json';
-import { getSuppliersData, addSupplier, getShipmentsData } from '../utils/riskSynthesis';
+import { getSuppliersData, addSupplier, getShipmentsData, generateRollingForecast } from '../utils/riskSynthesis';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://supplysense-backend-h1oz.onrender.com/api';
 
@@ -417,7 +417,7 @@ export const fetchForecast = async (productId, horizon = 14) => {
   } catch (err) {
     console.warn('API fetchForecast fallback:', err.message);
   }
-  return null;
+  return generateRollingForecast(productId, horizon);
 };
 
 export const fetchRecommendations = async (supplierId, productId) => {
@@ -445,20 +445,72 @@ export const fetchExplanation = async (supplierId, productId) => {
 export const fetchModelReport = async () => {
   try {
     const res = await apiClient.get('/model-report');
-    if (res.data) return res.data;
+    if (res.data && res.data.models) return res.data;
   } catch (err) {
     console.warn('API fetchModelReport fallback:', err.message);
   }
   return {
-    model_name: "XGBoost Supply Chain Disruption Classifier",
-    version: "2.4.1",
-    training_samples: 180519,
-    test_accuracy: 0.942,
-    f1_score: 0.918,
-    auc_roc: 0.963,
-    cross_validation_folds: 5,
-    features_count: 14,
-    shap_engine: "TreeExplainer",
-    target_variable: "Late_delivery_risk"
+    dataset: "DataCo Smart Supply Chain Dataset",
+    dataset_rows: 180519,
+    active_model: "Random Forest Classifier",
+    selected_model: "random_forest",
+    n_features: 8,
+    feature_columns: [
+      "Days for shipment (scheduled)",
+      "Shipping Mode",
+      "Order Item Discount Rate",
+      "Order Item Quantity",
+      "Product Price",
+      "Market",
+      "Order Region",
+      "Customer Segment"
+    ],
+    models: {
+      random_forest: {
+        model: "Random Forest",
+        accuracy: 0.6920,
+        precision: 0.8418,
+        recall: 0.5375,
+        f1_score: 0.6561,
+        roc_auc: 0.7314,
+        pr_auc: 0.7956,
+        confusion_matrix: [[14378, 1993], [9127, 10606]]
+      },
+      logistic_regression: {
+        model: "Logistic Regression",
+        accuracy: 0.6925,
+        precision: 0.7966,
+        recall: 0.5873,
+        f1_score: 0.6761,
+        roc_auc: 0.7154,
+        pr_auc: 0.7775
+      },
+      xgboost: {
+        model: "XGBoost",
+        accuracy: 0.6920,
+        precision: 0.8417,
+        recall: 0.5376,
+        f1_score: 0.6562,
+        roc_auc: 0.7304,
+        pr_auc: 0.7956
+      }
+    },
+    shap_strongest_contributors: [
+      { feature: "Shipping Mode", importance: 0.2373 },
+      { feature: "Days for shipment (scheduled)", importance: 0.1832 },
+      { feature: "Order Item Discount Rate", importance: 0.1415 },
+      { feature: "Geographic Market", importance: 0.1280 }
+    ],
+    demand_forecast_evaluation: {
+      naive_mean_mae: 60.52,
+      linear_trend_mae: 60.55,
+      moving_average_14d_mae: 56.24,
+      moving_average_14d_rmse: 68.29
+    },
+    mitigation_experiment: {
+      baseline_fleet_late_rate: 0.5483,
+      mit_01_projected: 0.4014,
+      mit_02_projected: 0.5042
+    }
   };
 };

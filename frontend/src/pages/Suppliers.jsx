@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
 import { fetchSuppliers, createSupplier } from '../services/api';
-import { getProductsData, getSuppliersData } from '../utils/riskSynthesis';
+import { getProductsData, getSuppliersData, synthesizeRiskData } from '../utils/riskSynthesis';
 
 export default function Suppliers({ onNavigateToAnalysis }) {
   const [suppliers, setSuppliers] = useState(() => getSuppliersData());
@@ -25,6 +25,11 @@ export default function Suppliers({ onNavigateToAnalysis }) {
   const [tierFilter, setTierFilter] = useState('ALL');
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   
+  // Compare Suppliers State
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [compareSupAId, setCompareSupAId] = useState('SUP001');
+  const [compareSupBId, setCompareSupBId] = useState('SUP002');
+
   // Add Supplier Modal State
   const [showAddModal, setShowAddModal] = useState(false);
   const [newSupplier, setNewSupplier] = useState({
@@ -118,6 +123,15 @@ export default function Suppliers({ onNavigateToAnalysis }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+          {/* Compare Suppliers Button */}
+          <button
+            onClick={() => setShowCompareModal(true)}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-zinc-200 text-xs font-bold transition-colors font-mono cursor-pointer shadow-sm"
+          >
+            <Boxes className="w-3.5 h-3.5 text-zinc-400" />
+            Compare Suppliers
+          </button>
+
           {/* Add Supplier Button */}
           <button
             onClick={() => {
@@ -567,6 +581,176 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Compare Suppliers Modal ── */}
+      {showCompareModal && (
+        <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="human-card rounded-lg p-6 border-zinc-700 max-w-4xl w-full space-y-5 bg-[#11141c] my-8 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div className="flex items-center gap-2">
+                <Boxes className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                  Side-by-Side Supplier Comparison & Multi-Sourcing Analysis
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowCompareModal(false)}
+                className="text-zinc-400 hover:text-white p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Selectors */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-zinc-400 mb-1 font-mono text-[11px] font-bold uppercase">
+                  Primary Supplier A
+                </label>
+                <select
+                  value={compareSupAId}
+                  onChange={(e) => setCompareSupAId(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded px-3 py-2 text-xs text-white font-medium"
+                >
+                  {suppliers.map(s => (
+                    <option key={s.supplier_id} value={s.supplier_id}>
+                      {s.supplier_id} — {s.supplier_name} ({s.location})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-zinc-400 mb-1 font-mono text-[11px] font-bold uppercase">
+                  Candidate / Alternative Supplier B
+                </label>
+                <select
+                  value={compareSupBId}
+                  onChange={(e) => setCompareSupBId(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded px-3 py-2 text-xs text-white font-medium"
+                >
+                  {suppliers.map(s => (
+                    <option key={s.supplier_id} value={s.supplier_id}>
+                      {s.supplier_id} — {s.supplier_name} ({s.location})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Comparison Metrics */}
+            {(() => {
+              const supA = suppliers.find(s => s.supplier_id === compareSupAId) || suppliers[0];
+              const supB = suppliers.find(s => s.supplier_id === compareSupBId) || suppliers[1];
+              const riskA = synthesizeRiskData(supA.supplier_id, 'P001');
+              const riskB = synthesizeRiskData(supB.supplier_id, 'P001');
+
+              const metrics = [
+                {
+                  label: 'Disruption Risk Probability',
+                  valA: `${riskA.risk_assessment.risk_score}% (${riskA.risk_assessment.risk_level})`,
+                  valB: `${riskB.risk_assessment.risk_score}% (${riskB.risk_assessment.risk_level})`,
+                  win: riskA.risk_assessment.risk_score <= riskB.risk_assessment.risk_score ? 'A' : 'B'
+                },
+                {
+                  label: 'Fulfillment Reliability',
+                  valA: `${Math.round((supA.reliability || 0.8) * 100)}%`,
+                  valB: `${Math.round((supB.reliability || 0.8) * 100)}%`,
+                  win: (supA.reliability || 0) >= (supB.reliability || 0) ? 'A' : 'B'
+                },
+                {
+                  label: 'Historical Delay Rate',
+                  valA: `${Math.round((supA.delay_rate || 0.15) * 100)}%`,
+                  valB: `${Math.round((supB.delay_rate || 0.15) * 100)}%`,
+                  win: (supA.delay_rate || 0) <= (supB.delay_rate || 0) ? 'A' : 'B'
+                },
+                {
+                  label: 'Average Lead Time',
+                  valA: `${supA.average_lead_time || 14} days (±${supA.lead_time_variance || 2}d)`,
+                  valB: `${supB.average_lead_time || 14} days (±${supB.lead_time_variance || 2}d)`,
+                  win: (supA.average_lead_time || 14) <= (supB.average_lead_time || 14) ? 'A' : 'B'
+                },
+                {
+                  label: 'Transit Corridor & Mode',
+                  valA: `${supA.transport_mode || 'Maritime'} (${supA.location} → ${supA.destination || 'Chicago'})`,
+                  valB: `${supB.transport_mode || 'Maritime'} (${supB.location} → ${supB.destination || 'Chicago'})`,
+                  win: null
+                },
+                {
+                  label: 'Monthly Production Capacity',
+                  valA: `${(supA.capacity || 40000).toLocaleString()} units`,
+                  valB: `${(supB.capacity || 40000).toLocaleString()} units`,
+                  win: (supA.capacity || 0) >= (supB.capacity || 0) ? 'A' : 'B'
+                },
+                {
+                  label: 'Defect Rate Benchmark',
+                  valA: `${((supA.defect_rate != null ? supA.defect_rate : 0.015) * 100).toFixed(1)}%`,
+                  valB: `${((supB.defect_rate != null ? supB.defect_rate : 0.015) * 100).toFixed(1)}%`,
+                  win: (supA.defect_rate || 0.02) <= (supB.defect_rate || 0.02) ? 'A' : 'B'
+                },
+                {
+                  label: 'Active Disruption / Hazard Factor',
+                  valA: supA.hazard_factor || 'None recorded',
+                  valB: supB.hazard_factor || 'None recorded',
+                  win: null
+                }
+              ];
+
+              return (
+                <div className="space-y-4">
+                  <div className="border border-zinc-800 rounded overflow-hidden">
+                    <table className="w-full text-left text-xs font-mono">
+                      <thead className="bg-zinc-950 text-zinc-400 border-b border-zinc-800">
+                        <tr>
+                          <th className="p-3 font-semibold">Evaluation Metric</th>
+                          <th className="p-3 font-semibold text-white">{supA.supplier_name}</th>
+                          <th className="p-3 font-semibold text-white">{supB.supplier_name}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/60 bg-zinc-900/30">
+                        {metrics.map((m, idx) => (
+                          <tr key={idx} className="hover:bg-zinc-800/30">
+                            <td className="p-3 text-zinc-400 font-sans">{m.label}</td>
+                            <td className={`p-3 ${m.win === 'A' ? 'text-emerald-400 font-bold' : 'text-zinc-200'}`}>
+                              {m.valA} {m.win === 'A' && '✓'}
+                            </td>
+                            <td className={`p-3 ${m.win === 'B' ? 'text-emerald-400 font-bold' : 'text-zinc-200'}`}>
+                              {m.valB} {m.win === 'B' && '✓'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Recommendation Directive */}
+                  <div className="p-4 rounded bg-zinc-950 border border-zinc-800 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 font-mono block mb-1">
+                        AI Multi-Sourcing Directive
+                      </span>
+                      <p className="text-zinc-300">
+                        {riskA.risk_assessment.risk_score > riskB.risk_assessment.risk_score
+                          ? `Recommend shifting 35–45% procurement volume from ${supA.supplier_name} to ${supB.supplier_name} to reduce overall disruption exposure by ${riskA.risk_assessment.risk_score - riskB.risk_assessment.risk_score} percentage points.`
+                          : `${supA.supplier_name} demonstrates superior operational resilience. Maintain primary allocation while keeping ${supB.supplier_name} on pre-qualified standby.`}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setShowCompareModal(false);
+                        if (onNavigateToAnalysis) onNavigateToAnalysis(supA.supplier_id);
+                      }}
+                      className="px-4 py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono text-xs flex-shrink-0 cursor-pointer"
+                    >
+                      Diagnose {supA.supplier_id} in SHAP
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
