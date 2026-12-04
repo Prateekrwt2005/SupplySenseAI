@@ -50,6 +50,20 @@ class ExplanationRequest(BaseModel):
     supplier_id: str
     product_id: str
 
+class CorridorAnalyzeRequest(BaseModel):
+    supplier_name: str
+    item_name: str
+    origin: str
+    destination: str
+    transport_mode: Optional[str] = "Maritime"
+    current_stock: Optional[int] = 450
+    scheduled_days: Optional[int] = 14
+    order_quantity: Optional[int] = 4
+
+class CopilotRequest(BaseModel):
+    question: str
+    context: Optional[Dict[str, Any]] = None
+
 @app.get("/health")
 def health_check():
     return {
@@ -266,9 +280,173 @@ def explanation(req: ExplanationRequest):
 def analyze(req: AnalyzeRequest):
     """
     Main orchestrator endpoint that executes the complete AI/ML pipeline:
-    Node -> FastAPI -> Feature Engineering -> XGBoost -> SHAP -> Forecast -> Recommendations -> Groq/LLM
+    Node -> FastAPI -> Feature Engineering -> Random Forest -> SHAP -> Forecast -> Recommendations -> Groq/LLM
     """
     return ml_pipeline_service.run_full_analysis(req.supplier_id, req.product_id)
+
+@app.post("/analyze-corridor")
+def analyze_corridor(req: CorridorAnalyzeRequest):
+    """
+    Autonomous corridor & threat assessment using Groq Llama-3.3 + Random Forest.
+    Users only provide supplier name, supply item, origin, destination, and mode;
+    the AI/ML engine infers geopolitical, weather, disaster, and route risks automatically.
+    """
+    import json
+    groq_api_key = os.environ.get("GROQ_API_KEY", "").strip()
+    corridor_intel = None
+
+    if groq_api_key:
+        try:
+            from groq import Groq
+            client = Groq(api_key=groq_api_key)
+            prompt = f"""
+Analyze the global supply chain corridor from "{req.origin}" to "{req.destination}" transporting "{req.item_name}" via "{req.transport_mode}" for supplier "{req.supplier_name}".
+Evaluate current real-world geopolitical stability, border/maritime chokepoints, severe weather/climate risks, port congestion, and conflict/attack exposure.
+
+Return ONLY valid JSON with these exact keys:
+{{
+  "transit_corridor": "concise name of the real geographic corridor",
+  "hazard_factor": "concise summary of the primary weather, geopolitical, disaster, or congestion risk (or 'Normal Corridor Operations' if low risk)",
+  "route_risk": float between 0.05 and 0.95,
+  "country_risk": float between 0.05 and 0.95,
+  "delay_rate": float between 0.04 and 0.55,
+  "reliability": float between 0.45 and 0.98,
+  "average_lead_time": integer days (between 3 and 45),
+  "lead_time_variance": float days (between 0.5 and 9.0),
+  "recommended_action": "specific 1-2 sentence optimization directive (e.g., reroute, modal shift, or safety buffer)",
+  "alternate_route": "best alternate route or transport mode to reduce risk"
+}}
+"""
+            resp = client.chat.completions.create(
+                model="llama-3.3-70b-versatile",
+                messages=[
+                    {"role": "system", "content": "You are a global supply chain risk intelligence engine. Output strictly valid JSON."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.2,
+                max_tokens=450
+            )
+            content = resp.choices[0].message.content.strip()
+            if "```" in content:
+                content = content.split("```")[1].replace("json", "").strip()
+            corridor_intel = json.loads(content)
+            corridor_intel["intelligence_source"] = "Groq Llama-3.3-70b-versatile (Live Corridor Analysis)"
+        except Exception as e:
+            print(f"Groq corridor analysis fallback: {e}")
+
+    if not corridor_intel:
+        # Algorithmic regional fallback when GROQ_API_KEY is absent
+        combined = f"{req.origin} {req.destination}".lower()
+        is_air = "air" in (req.transport_mode or "").lower()
+        high_risk_zones = ["red sea", "yemen", "afghanistan", "kabul", "myanmar", "yangon", "ukraine", "russia", "sudan", "syria", "taiwan", "shenzhen", "iran", "hormuz"]
+        med_risk_zones = ["south africa", "durban", "cape town", "johannesburg", "india", "mumbai", "pune", "brazil", "panama", "china", "shanghai", "malaysia", "indonesia"]
+        is_high = any(z in combined for z in high_risk_zones)
+        is_med = any(z in combined for z in med_risk_zones)
+
+        route_risk = 0.78 if is_high else (0.52 if is_med else 0.22)
+        if is_air:
+            route_risk = max(0.12, round(route_risk * 0.55, 2))
+        delay_rate = 0.36 if is_high else (0.21 if is_med else 0.09)
+        if is_air:
+            delay_rate = max(0.05, round(delay_rate * 0.6, 2))
+        reliability = round(1.0 - delay_rate, 2)
+        lead_time = 4 if is_air else (26 if is_high else (18 if is_med else 11))
+
+        hazard = "Active geopolitical border/corridor friction & transit chokepoint delays" if is_high else (
+            "Port berth congestion & seasonal weather variability" if is_med else "Normal Corridor Operations"
+        )
+        corridor_intel = {
+            "transit_corridor": f"{req.origin} → {req.destination} ({req.transport_mode})",
+            "hazard_factor": hazard,
+            "route_risk": route_risk,
+            "country_risk": 0.65 if is_high else (0.35 if is_med else 0.15),
+            "delay_rate": delay_rate,
+            "reliability": reliability,
+            "average_lead_time": lead_time,
+            "lead_time_variance": round(lead_time * 0.22, 1),
+            "recommended_action": f"Maintain 14-day safety buffer for {req.item_name} and evaluate {'expedited air bridge' if not is_air else 'dual-hub sourcing'} between {req.origin} and {req.destination}.",
+            "alternate_route": f"Air Freight Express ({req.origin} → {req.destination})" if not is_air else f"Regional Rail/Hub Bypass",
+            "intelligence_source": "SupplySenseAI Corridor Risk Engine (Groq Fallback)"
+        }
+
+    # Evaluate Random Forest prediction using ml_pipeline_service
+    features = {
+        "supplier_reliability": float(corridor_intel["reliability"]),
+        "delay_rate": float(corridor_intel["delay_rate"]),
+        "average_lead_time": float(corridor_intel["average_lead_time"]),
+        "lead_time_variance": float(corridor_intel["lead_time_variance"]),
+        "defect_rate": 0.015,
+        "inventory_days": round((req.current_stock or 450) / 45.0, 1),
+        "demand_growth": 0.15,
+        "route_risk": float(corridor_intel["route_risk"]),
+        "weather_risk": float(corridor_intel["country_risk"]) * 0.85,
+        "transport_risk": float(corridor_intel["route_risk"]) * 0.95,
+        "country_risk": float(corridor_intel["country_risk"]),
+    }
+    prediction = ml_pipeline_service.predict_risk(features)
+    shap_exp = ml_pipeline_service.explain_with_shap(features)
+
+    return {
+        "status": "success",
+        "corridor_intelligence": corridor_intel,
+        "prediction": prediction,
+        "shap_explanation": shap_exp
+    }
+
+@app.post("/copilot")
+def copilot_chat(req: CopilotRequest):
+    """
+    Live Supply Chain Copilot backed by Groq Llama-3.3 and actual ML/SHAP outputs.
+    """
+    ctx = req.context or {}
+    groq_api_key = os.environ.get("GROQ_API_KEY", "").strip()
+
+    if groq_api_key:
+        try:
+            from groq import Groq
+            client = Groq(api_key=groq_api_key)
+            prompt = f"""
+You are the SupplySense AI Executive Copilot. Answer the user's question directly using the live ML (Random Forest), TreeSHAP, route, and inventory telemetry below. Be concise, specific, actionable, and transparent about simulated vs DataCo benchmark data.
+
+Active Context:
+{ctx}
+
+User Question:
+{req.question}
+"""
+            resp = client.chat.completions.create(
+                model="llama-3.3-70b-versatile",
+                messages=[
+                    {"role": "system", "content": "You are an expert Supply Chain Risk & Operations Copilot. Always base your answers on the provided ML predictions, SHAP drivers, route telemetry, and active disruptions. Never invent fake numbers."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.25,
+                max_tokens=550
+            )
+            return {
+                "answer": resp.choices[0].message.content.strip(),
+                "source": "Groq Llama-3.3-70b-versatile (Live ML Context)"
+            }
+        except Exception as e:
+            print(f"Groq copilot error: {e}")
+
+    # Dynamic data-driven fallback if GROQ_API_KEY is not configured
+    sup = ctx.get("supplier", {})
+    prod = ctx.get("product", {})
+    risk = ctx.get("risk_assessment", {})
+    shap = ctx.get("shap_drivers", [])
+    top_driver = shap[0] if shap else {}
+    return {
+        "answer": (
+            f"Based on the Random Forest evaluation for {sup.get('supplier_name', 'the selected supplier')} "
+            f"shipping {prod.get('product_name', 'the target item')} from {sup.get('location', 'origin')} to "
+            f"{sup.get('destination', 'destination')}: Disruption probability is {risk.get('risk_score', 'N/A')}% "
+            f"({risk.get('risk_level', 'Unknown')} risk). Primary TreeSHAP driver: {top_driver.get('feature', 'Shipping Mode')} "
+            f"[{top_driver.get('current_value', '')}]. Detected corridor factor: {sup.get('hazard_factor', 'Standard monitoring')}. "
+            f"Recommended action: {ctx.get('strategic_recommendation', 'Review alternate routing and safety stock buffers.')}"
+        ),
+        "source": "Random Forest + TreeSHAP Synthesis (Groq Offline Fallback)"
+    }
 
 if __name__ == "__main__":
     import uvicorn

@@ -8,6 +8,7 @@ import {
   Lightbulb, 
   Sparkles, 
   Layers,
+  Newspaper,
   ChevronRight,
   X
 } from 'lucide-react';
@@ -18,6 +19,7 @@ const NAV_ITEMS = [
   { id: 'suppliers', label: 'Suppliers', icon: Building2 },
   { id: 'inventory-demand', label: 'Inventory & Demand', icon: Boxes },
   { id: 'shipments-routes', label: 'Shipments & Routes', icon: Truck, badge: 'MAP' },
+  { id: 'supply-news', label: 'Supply Line News', icon: Newspaper, badge: 'LIVE' },
   { id: 'recommendations', label: 'Recommendations', icon: Lightbulb },
   { id: 'ai-insights', label: 'AI Insights', icon: Sparkles, badge: 'LLM' },
   { id: 'architecture', label: 'Architecture', icon: Layers }

@@ -302,7 +302,7 @@ export const runAnalyzeSupplyChain = async (supplierId = 'SUP001', productId = '
       risk_score: calculatedScore,
       risk_level: calculatedLevel,
       status_color: calculatedScore > 75 ? "rose" : (calculatedScore > 40 ? "amber" : "emerald"),
-      model_used: "XGBoost Classifier + TreeSHAP",
+      model_used: "Random Forest Classifier + TreeSHAP",
       data_source: "DataCo Supply Chain Intelligence Dataset",
       evaluated_at: new Date().toISOString()
     },
@@ -512,5 +512,103 @@ export const fetchModelReport = async () => {
       mit_01_projected: 0.4014,
       mit_02_projected: 0.5042
     }
+  };
+};
+
+export const analyzeCorridor = async (payload) => {
+  try {
+    const res = await apiClient.post('/analyze-corridor', payload, { timeout: 15000 });
+    if (res.data?.corridor_intelligence) {
+      return res.data;
+    }
+  } catch (err) {
+    console.warn('API analyzeCorridor fallback:', err.message);
+  }
+
+  // Client-side autonomous corridor risk assessment fallback when backend is unreachable
+  const origin = payload.origin || 'Origin';
+  const dest = payload.destination || 'Destination';
+  const mode = payload.transport_mode || 'Maritime';
+  const item = payload.item_name || 'Supply Item';
+  const combined = `${origin} ${dest}`.toLowerCase();
+  const isAir = mode.toLowerCase().includes('air');
+
+  const highRiskZones = ['red sea', 'yemen', 'afghanistan', 'kabul', 'myanmar', 'yangon', 'ukraine', 'russia', 'sudan', 'syria', 'taiwan', 'shenzhen', 'iran', 'hormuz'];
+  const medRiskZones = ['south africa', 'durban', 'cape town', 'johannesburg', 'india', 'mumbai', 'pune', 'brazil', 'panama', 'china', 'shanghai', 'malaysia', 'indonesia'];
+  const isHigh = highRiskZones.some(z => combined.includes(z));
+  const isMed = medRiskZones.some(z => combined.includes(z));
+
+  let routeRisk = isHigh ? 0.78 : isMed ? 0.52 : 0.22;
+  if (isAir) routeRisk = Math.max(0.12, Number((routeRisk * 0.55).toFixed(2)));
+  let delayRate = isHigh ? 0.36 : isMed ? 0.21 : 0.09;
+  if (isAir) delayRate = Math.max(0.05, Number((delayRate * 0.6).toFixed(2)));
+  const reliability = Number((1 - delayRate).toFixed(2));
+  const leadTime = isAir ? 4 : isHigh ? 26 : isMed ? 18 : 11;
+
+  return {
+    status: 'success',
+    corridor_intelligence: {
+      transit_corridor: `${origin} → ${dest} (${mode})`,
+      hazard_factor: isHigh
+        ? 'Active geopolitical border/corridor friction & transit chokepoint delays'
+        : isMed
+        ? 'Port berth congestion & seasonal weather variability'
+        : 'Normal Corridor Operations',
+      route_risk: routeRisk,
+      country_risk: isHigh ? 0.65 : isMed ? 0.35 : 0.15,
+      delay_rate: delayRate,
+      reliability,
+      average_lead_time: leadTime,
+      lead_time_variance: Number((leadTime * 0.22).toFixed(1)),
+      recommended_action: `Maintain 14-day safety buffer for ${item} and evaluate ${isAir ? 'dual-hub sourcing' : 'expedited air bridge'} between ${origin} and ${dest}.`,
+      alternate_route: isAir ? 'Regional Rail/Hub Bypass' : `Air Freight Express (${origin} → ${dest})`,
+      intelligence_source: 'Autonomous Corridor Engine (Offline Fallback)'
+    }
+  };
+};
+
+export const askCopilot = async (question, context) => {
+  try {
+    const res = await apiClient.post('/copilot', { question, context }, { timeout: 15000 });
+    if (res.data?.answer) {
+      return res.data;
+    }
+  } catch (err) {
+    console.warn('API askCopilot fallback:', err.message);
+  }
+
+  const sup = context?.supplier || {};
+  const prod = context?.product || {};
+  const risk = context?.risk_assessment || {};
+  const topDriver = context?.shap_drivers?.[0] || {};
+  return {
+    answer: `Based on the Random Forest evaluation for ${sup.supplier_name || 'the selected supplier'} shipping ${prod.product_name || 'the target item'} (${sup.location || 'Origin'} → ${sup.destination || 'Destination'}): Disruption probability is ${risk.risk_score ?? 'N/A'}% (${risk.risk_level || 'Evaluated'} risk). Strongest TreeSHAP driver: ${topDriver.feature || 'Shipping Mode'} [${topDriver.current_value || ''}]. Corridor factor: ${sup.hazard_factor || 'Standard monitoring'}. Recommendation: ${context?.strategic_recommendation || 'Review alternate routing and safety stock buffers.'}`,
+    source: 'Random Forest + TreeSHAP Synthesis (Backend Offline Fallback)'
+  };
+};
+
+export const fetchSupplyNews = async (query = '') => {
+  try {
+    const res = await apiClient.get('/news', { params: query ? { q: query } : {}, timeout: 10000 });
+    if (res.data?.articles) {
+      return res.data;
+    }
+  } catch (err) {
+    console.warn('API fetchSupplyNews fallback:', err.message);
+  }
+  return {
+    status: 'cached',
+    query: query || 'Global Supply Lines',
+    fetched_at: new Date().toISOString(),
+    articles: (fallbackData.disruption_events || []).map((evt, idx) => ({
+      id: evt.id || `EVT-${idx}`,
+      title: `${evt.title} — ${evt.impact}`,
+      link: '',
+      pubDate: new Date().toUTCString(),
+      source: 'SupplySense Threat Cache (Offline Fallback)',
+      category: evt.type,
+      severity: evt.severity,
+      description: evt.description
+    }))
   };
 };

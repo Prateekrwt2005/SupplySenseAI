@@ -18,6 +18,7 @@ import {
   AlertTriangle 
 } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
+import { analyzeCorridor } from '../services/api';
 import { 
   synthesizeRiskData, 
   getSuppliersData, 
@@ -36,23 +37,15 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
 
   // Modal for adding a custom supplier directly from Risk Analysis
   const [showAddModal, setShowAddModal] = useState(false);
+  const [isAddingCustom, setIsAddingCustom] = useState(false);
   const [customForm, setCustomForm] = useState({
     supplier_name: '',
-    location: 'Pune, IN',
-    destination: 'Chicago, US',
+    item_name: '',
+    location: '',
+    destination: '',
     tier: 'Tier 1',
-    component_id: 'P001',
     transport_mode: 'Maritime',
-    transit_corridor: 'Indian Ocean & Suez / Cape Corridor',
-    average_lead_time: 18,
-    lead_time_variance: 4.2,
-    reliability: 0.74,
-    delay_rate: 0.35,
-    route_risk: 0.70,
-    inventory_days: 7.0,
-    current_stock: 450,
-    country_risk: 0.35,
-    hazard_factor: 'Red Sea Missile Threats & Port Berth Delays'
+    current_stock: 450
   });
 
   // Re-sync suppliers when prop changes or custom event fires
@@ -98,19 +91,55 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
     runInference(selectedSupplier, prodId);
   };
 
-  const handleAddCustomSupplier = (e) => {
+  const handleAddCustomSupplier = async (e) => {
     e.preventDefault();
-    if (!customForm.supplier_name.trim()) return;
+    if (!customForm.supplier_name.trim() || !customForm.location.trim() || !customForm.destination.trim()) return;
+    setIsAddingCustom(true);
+    try {
+      const aiAnalysis = await analyzeCorridor({
+        supplier_name: customForm.supplier_name,
+        item_name: customForm.item_name || 'General Supply Item',
+        origin: customForm.location,
+        destination: customForm.destination,
+        transport_mode: customForm.transport_mode,
+        current_stock: customForm.current_stock
+      });
 
-    const created = addSupplier(customForm);
-    const updatedSups = getSuppliersData();
-    setAllSuppliers(updatedSups);
-    setSelectedSupplier(created.supplier_id);
-    setSelectedProduct(created.component_id || 'P001');
-    setShowAddModal(false);
+      const intel = aiAnalysis?.corridor_intelligence || {};
+      const created = addSupplier({
+        ...customForm,
+        item_name: customForm.item_name || 'General Supply Item',
+        transit_corridor: intel.transit_corridor || `${customForm.location} → ${customForm.destination}`,
+        hazard_factor: intel.hazard_factor || 'Monitored Corridor Operations',
+        route_risk: intel.route_risk ?? 0.45,
+        country_risk: intel.country_risk ?? 0.30,
+        delay_rate: intel.delay_rate ?? 0.18,
+        reliability: intel.reliability ?? 0.82,
+        average_lead_time: intel.average_lead_time ?? 16,
+        lead_time_variance: intel.lead_time_variance ?? 3.0,
+        recommended_action: intel.recommended_action,
+        alternate_route: intel.alternate_route,
+        intelligence_source: intel.intelligence_source
+      });
 
-    // Immediately run disruption inference for the new supplier
-    runInference(created.supplier_id, created.component_id || 'P001');
+      setAllSuppliers(getSuppliersData());
+      setAllProducts(getProductsData());
+      setSelectedSupplier(created.supplier_id);
+      setSelectedProduct(created.component_id || 'P001');
+      setShowAddModal(false);
+      setCustomForm({
+        supplier_name: '',
+        item_name: '',
+        location: '',
+        destination: '',
+        tier: 'Tier 1',
+        transport_mode: 'Maritime',
+        current_stock: 450
+      });
+      runInference(created.supplier_id, created.component_id || 'P001');
+    } finally {
+      setIsAddingCustom(false);
+    }
   };
 
   const risk  = result.risk_assessment;
@@ -517,55 +546,57 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Tata Advanced Systems / Bosch Precision"
+                  placeholder="e.g. Cape Minerals Ltd., Kabul Agro, Yangon Textiles..."
                   value={customForm.supplier_name}
                   onChange={(e) => setCustomForm({...customForm, supplier_name: e.target.value})}
                   className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Supply Item / Component (Any Product)</label>
+                <input
+                  type="text"
+                  required
+                  list="ra-supply-item-suggestions"
+                  placeholder="e.g. Cobalt Ore, Medical Vaccines, Lithium Batteries..."
+                  value={customForm.item_name}
+                  onChange={(e) => setCustomForm({...customForm, item_name: e.target.value})}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
+                />
+                <datalist id="ra-supply-item-suggestions">
+                  {allProducts.map(p => (
+                    <option key={p.product_id} value={p.product_name} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Source / Origin Location</label>
+                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Source / Origin (City, Country)</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Pune, IN"
+                    placeholder="e.g. Johannesburg, South Africa"
                     value={customForm.location}
                     onChange={(e) => setCustomForm({...customForm, location: e.target.value})}
                     className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
                   />
                 </div>
                 <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Destination Warehouse</label>
-                  <select
+                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Destination (Anywhere Worldwide)</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Kabul, Afghanistan or Rotterdam, NL"
                     value={customForm.destination}
                     onChange={(e) => setCustomForm({...customForm, destination: e.target.value})}
                     className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                  >
-                    <option value="Chicago, US">Central Hub Chicago (ORD)</option>
-                    <option value="Newark, US">East Coast Port/Air DC (EWR)</option>
-                    <option value="Reno, US">West Coast Automated DC (RNO)</option>
-                    <option value="Dallas, US">South Inland Intermodal (DFW)</option>
-                  </select>
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Component Supplied</label>
-                  <select
-                    value={customForm.component_id}
-                    onChange={(e) => setCustomForm({...customForm, component_id: e.target.value})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                  >
-                    {allProducts.map(p => (
-                      <option key={p.product_id} value={p.product_id}>
-                        {p.product_id} — {p.product_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 <div>
                   <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Transport Mode</label>
                   <select
@@ -575,87 +606,23 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
                   >
                     <option value="Maritime">Maritime (Ocean)</option>
                     <option value="Air Freight">Air Freight</option>
+                    <option value="Land / Rail">Land / Rail</option>
                   </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Historical Delay Rate</label>
+                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Current Stock (Units)</label>
                   <input
                     type="number"
-                    step="0.02"
-                    min="0.01"
-                    max="0.99"
-                    value={customForm.delay_rate}
-                    onChange={(e) => setCustomForm({...customForm, delay_rate: Number(e.target.value)})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono font-bold text-red-400"
-                  />
-                  <span className="text-[10px] text-zinc-500 font-mono">{Math.round(customForm.delay_rate * 100)}% delays</span>
-                </div>
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">SLA Reliability</label>
-                  <input
-                    type="number"
-                    step="0.02"
-                    min="0.10"
-                    max="0.99"
-                    value={customForm.reliability}
-                    onChange={(e) => setCustomForm({...customForm, reliability: Number(e.target.value)})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono font-bold text-emerald-400"
-                  />
-                  <span className="text-[10px] text-zinc-500 font-mono">{Math.round(customForm.reliability * 100)}%</span>
-                </div>
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Route Vulnerability</label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.05"
-                    max="0.99"
-                    value={customForm.route_risk}
-                    onChange={(e) => setCustomForm({...customForm, route_risk: Number(e.target.value)})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
-                  />
-                  <span className="text-[10px] text-zinc-500 font-mono">{Math.round(customForm.route_risk * 100)}%</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Average Lead Time (days)</label>
-                  <input
-                    type="number"
-                    min="2"
-                    max="90"
-                    value={customForm.average_lead_time}
-                    onChange={(e) => setCustomForm({...customForm, average_lead_time: Number(e.target.value)})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Inventory Days Buffer</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    max="60"
-                    value={customForm.inventory_days}
-                    onChange={(e) => setCustomForm({...customForm, inventory_days: Number(e.target.value)})}
+                    min="0"
+                    value={customForm.current_stock}
+                    onChange={(e) => setCustomForm({...customForm, current_stock: Number(e.target.value)})}
                     className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Active External Hazard / Disruption Driver</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Red Sea Missile Attacks, Typhoon Port Congestion, or Normal Operations"
-                  value={customForm.hazard_factor}
-                  onChange={(e) => setCustomForm({...customForm, hazard_factor: e.target.value})}
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                />
+              <div className="p-3 rounded bg-emerald-950/20 border border-emerald-500/30 text-[11px] text-zinc-300 leading-relaxed">
+                <span className="font-bold text-emerald-400 font-mono uppercase">Autonomous ML + LLM Diagnosis:</span> SupplySense AI automatically detects weather, geopolitical, and disaster risks along your route and computes Random Forest + TreeSHAP predictions.
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
@@ -668,9 +635,10 @@ export default function RiskAnalysis({ initialSupplierId = 'SUP001', initialProd
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono transition-colors shadow-sm"
+                  disabled={isAddingCustom}
+                  className="px-5 py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono transition-colors shadow-sm disabled:opacity-60"
                 >
-                  Register & Run Inference
+                  {isAddingCustom ? 'AI Evaluating Route...' : 'Analyze & Run Inference'}
                 </button>
               </div>
             </form>

@@ -8,6 +8,7 @@ import InventoryDemand from './pages/InventoryDemand';
 import ShipmentsRoutes from './pages/ShipmentsRoutes';
 import Recommendations from './pages/Recommendations';
 import AIInsights from './pages/AIInsights';
+import SupplyNews from './pages/SupplyNews';
 import Architecture from './pages/Architecture';
 
 const PAGE_TITLES = {
@@ -16,6 +17,7 @@ const PAGE_TITLES = {
   suppliers: 'Supplier Performance & Risk Directory',
   'inventory-demand': 'Inventory Buffer & Demand Forecast',
   'shipments-routes': 'Active Shipments & Route Vulnerability',
+  'supply-news': 'Daily Supply Lines News & Threat Wire',
   recommendations: 'Resilience Recommendations & Mitigation',
   'ai-insights': 'AI Executive Copilot & Insights',
   architecture: 'System Architecture & ML Pipeline'
@@ -25,6 +27,7 @@ export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [selectedSupplierId, setSelectedSupplierId] = useState('SUP001');
   const [selectedProductId, setSelectedProductId] = useState('P001');
+  const [copilotPrompt, setCopilotPrompt] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -32,6 +35,12 @@ export default function App() {
     setSelectedSupplierId(supId);
     setSelectedProductId(prodId);
     setActivePage('risk-analysis');
+    setMobileMenuOpen(false);
+  };
+
+  const handleNavigateToCopilot = (promptText = '') => {
+    setCopilotPrompt(promptText);
+    setActivePage('ai-insights');
     setMobileMenuOpen(false);
   };
 
@@ -81,6 +90,12 @@ export default function App() {
             onNavigateToAnalysis={handleNavigateToAnalysis} 
           />
         );
+      case 'supply-news':
+        return (
+          <SupplyNews 
+            onNavigateToCopilot={handleNavigateToCopilot} 
+          />
+        );
       case 'recommendations':
         return (
           <Recommendations 
@@ -90,7 +105,8 @@ export default function App() {
       case 'ai-insights':
         return (
           <AIInsights 
-            onNavigateToAnalysis={handleNavigateToAnalysis} 
+            onNavigateToAnalysis={handleNavigateToAnalysis}
+            initialPrompt={copilotPrompt}
           />
         );
       case 'architecture':

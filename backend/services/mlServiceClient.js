@@ -170,6 +170,26 @@ async function getDataSource() {
   }
 }
 
+async function analyzeCorridor(payload) {
+  try {
+    const res = await mlClient.post('/analyze-corridor', payload);
+    return res.data;
+  } catch (err) {
+    console.warn(`[ML Service] /analyze-corridor fallback: ${err.message}`);
+    return null;
+  }
+}
+
+async function askCopilot(payload) {
+  try {
+    const res = await mlClient.post('/copilot', payload);
+    return res.data;
+  } catch (err) {
+    console.warn(`[ML Service] /copilot fallback: ${err.message}`);
+    return null;
+  }
+}
+
 module.exports = {
   getSummary,
   getSuppliers,
@@ -186,5 +206,7 @@ module.exports = {
   runFullAnalysis,
   checkHealth,
   getModelReport,
-  getDataSource
+  getDataSource,
+  analyzeCorridor,
+  askCopilot
 };

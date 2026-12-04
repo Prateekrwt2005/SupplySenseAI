@@ -48,6 +48,30 @@ const NODES = {
   'Frankfurt, DE':  { lat: 50.11, lon: 8.68,   name: 'Frankfurt Air Cargo Terminal', country: 'Germany', code: 'FRA' },
   'Singapore, SG':  { lat: 1.35,  lon: 103.81, name: 'Port of Singapore Terminal', country: 'Singapore', code: 'SIN' },
   'Shanghai, CN':   { lat: 31.23, lon: 121.47, name: 'Shanghai Yangshan Port', country: 'China', code: 'SHA' },
+  'Johannesburg, ZA': { lat: -26.20, lon: 28.04, name: 'Johannesburg Inland Hub', country: 'South Africa', code: 'JNB' },
+  'Durban, ZA':       { lat: -29.85, lon: 31.02, name: 'Port of Durban Terminal', country: 'South Africa', code: 'DUR' },
+  'Cape Town, ZA':    { lat: -33.92, lon: 18.42, name: 'Port of Cape Town', country: 'South Africa', code: 'CPT' },
+  'Yangon, MM':       { lat: 16.84,  lon: 96.17, name: 'Yangon Thilawa Port', country: 'Myanmar', code: 'RGN' },
+  'Mandalay, MM':     { lat: 21.95,  lon: 96.08, name: 'Mandalay Trade Node', country: 'Myanmar', code: 'MDL' },
+  'Kabul, AF':        { lat: 34.55,  lon: 69.20, name: 'Kabul Dry Port Hub', country: 'Afghanistan', code: 'KBL' },
+  'Herat, AF':        { lat: 34.35,  lon: 62.20, name: 'Herat Border Freight Hub', country: 'Afghanistan', code: 'HEA' },
+  'Karachi, PK':      { lat: 24.86,  lon: 67.00, name: 'Port of Karachi', country: 'Pakistan', code: 'KHI' },
+  'Dhaka, BD':        { lat: 23.81,  lon: 90.41, name: 'Dhaka / Chittagong Hub', country: 'Bangladesh', code: 'DAC' },
+  'Dubai, AE':        { lat: 25.20,  lon: 55.27, name: 'Jebel Ali Port Dubai', country: 'UAE', code: 'DXB' },
+  'Riyadh, SA':       { lat: 24.71,  lon: 46.67, name: 'Riyadh Dry Port', country: 'Saudi Arabia', code: 'RUH' },
+  'Cairo, EG':        { lat: 30.04,  lon: 31.23, name: 'Cairo / Suez Corridor', country: 'Egypt', code: 'CAI' },
+  'Nairobi, KE':      { lat: -1.29,  lon: 36.82, name: 'Nairobi / Mombasa Corridor', country: 'Kenya', code: 'NBO' },
+  'Lagos, NG':        { lat: 6.52,   lon: 3.37,  name: 'Port of Lagos Apapa', country: 'Nigeria', code: 'LOS' },
+  'London, UK':       { lat: 51.50,  lon: -0.12, name: 'London Gateway Port', country: 'United Kingdom', code: 'LON' },
+  'Rotterdam, NL':    { lat: 51.92,  lon: 4.47,  name: 'Port of Rotterdam Europort', country: 'Netherlands', code: 'RTM' },
+  'Paris, FR':        { lat: 48.85,  lon: 2.35,  name: 'Paris CDG Cargo Hub', country: 'France', code: 'CDG' },
+  'Istanbul, TR':     { lat: 41.00,  lon: 28.97, name: 'Istanbul Bosphorus Hub', country: 'Turkey', code: 'IST' },
+  'Sydney, AU':       { lat: -33.86, lon: 151.20, name: 'Port Botany Sydney', country: 'Australia', code: 'SYD' },
+  'Bangkok, TH':      { lat: 13.75,  lon: 100.50, name: 'Laem Chabang / Bangkok', country: 'Thailand', code: 'BKK' },
+  'Jakarta, ID':      { lat: -6.20,  lon: 106.84, name: 'Tanjung Priok Jakarta', country: 'Indonesia', code: 'JKT' },
+  'Haiphong, VN':     { lat: 20.84,  lon: 106.68, name: 'Port of Haiphong', country: 'Vietnam', code: 'HPH' },
+  'Toronto, CA':      { lat: 43.65,  lon: -79.38, name: 'Toronto Pearson Hub', country: 'Canada', code: 'YYZ' },
+  'Mexico City, MX':  { lat: 19.43,  lon: -99.13, name: 'Mexico City Intermodal', country: 'Mexico', code: 'MEX' },
 
   // Destination Warehouses
   'Chicago, US':    { lat: 41.87, lon: -87.62, name: 'Chicago Central Logistics DC', country: 'United States', code: 'ORD' },
@@ -67,20 +91,44 @@ export const resolveNode = (locName, isDest = false) => {
     }
   }
 
-  if (lower.includes('india') || lower.includes('in') || lower.includes('pune') || lower.includes('mumbai') || lower.includes('delhi')) {
-    return NODES['Pune, IN'];
-  }
-  if (lower.includes('japan') || lower.includes('jp') || lower.includes('tokyo')) return NODES['Tokyo, JP'];
-  if (lower.includes('korea') || lower.includes('kr') || lower.includes('seoul')) return NODES['Seoul, KR'];
-  if (lower.includes('germany') || lower.includes('de') || lower.includes('munich') || lower.includes('frankfurt')) return NODES['Dresden, DE'];
-  if (lower.includes('singapore') || lower.includes('sg')) return NODES['Singapore, SG'];
-  if (lower.includes('taiwan') || lower.includes('tw')) return NODES['Taipei, TW'];
-  if (lower.includes('china') || lower.includes('cn')) return NODES['Shenzhen, CN'];
-  if (lower.includes('sweden') || lower.includes('se')) return NODES['Gothenburg, SE'];
-  if (lower.includes('brazil') || lower.includes('br')) return NODES['São Paulo, BR'];
-  if (lower.includes('ireland') || lower.includes('ie')) return NODES['Dublin, IE'];
+  if (lower.includes('south africa') || lower.includes('johannesburg') || lower.includes('durban') || lower.includes('cape town') || lower.includes(', za')) return NODES['Durban, ZA'];
+  if (lower.includes('myanmar') || lower.includes('burma') || lower.includes('yangon') || lower.includes('mandalay') || lower.includes(', mm')) return NODES['Yangon, MM'];
+  if (lower.includes('afghanistan') || lower.includes('kabul') || lower.includes('herat') || lower.includes(', af')) return NODES['Kabul, AF'];
+  if (lower.includes('pakistan') || lower.includes('karachi') || lower.includes('lahore') || lower.includes('islamabad')) return NODES['Karachi, PK'];
+  if (lower.includes('bangladesh') || lower.includes('dhaka') || lower.includes('chittagong')) return NODES['Dhaka, BD'];
+  if (lower.includes('dubai') || lower.includes('uae') || lower.includes('abu dhabi')) return NODES['Dubai, AE'];
+  if (lower.includes('saudi') || lower.includes('riyadh') || lower.includes('jeddah')) return NODES['Riyadh, SA'];
+  if (lower.includes('egypt') || lower.includes('cairo') || lower.includes('suez')) return NODES['Cairo, EG'];
+  if (lower.includes('kenya') || lower.includes('nairobi') || lower.includes('mombasa')) return NODES['Nairobi, KE'];
+  if (lower.includes('nigeria') || lower.includes('lagos')) return NODES['Lagos, NG'];
+  if (lower.includes('uk') || lower.includes('united kingdom') || lower.includes('london') || lower.includes('england')) return NODES['London, UK'];
+  if (lower.includes('netherlands') || lower.includes('rotterdam') || lower.includes('amsterdam')) return NODES['Rotterdam, NL'];
+  if (lower.includes('france') || lower.includes('paris')) return NODES['Paris, FR'];
+  if (lower.includes('turkey') || lower.includes('istanbul')) return NODES['Istanbul, TR'];
+  if (lower.includes('australia') || lower.includes('sydney') || lower.includes('melbourne')) return NODES['Sydney, AU'];
+  if (lower.includes('thailand') || lower.includes('bangkok')) return NODES['Bangkok, TH'];
+  if (lower.includes('indonesia') || lower.includes('jakarta')) return NODES['Jakarta, ID'];
+  if (lower.includes('vietnam') || lower.includes('haiphong') || lower.includes('ho chi minh')) return NODES['Haiphong, VN'];
+  if (lower.includes('canada') || lower.includes('toronto') || lower.includes('vancouver')) return NODES['Toronto, CA'];
+  if (lower.includes('mexico')) return NODES['Mexico City, MX'];
+  if (lower.includes('india') || lower.includes(', in') || lower.includes('pune') || lower.includes('mumbai') || lower.includes('delhi')) return NODES['Pune, IN'];
+  if (lower.includes('japan') || lower.includes(', jp') || lower.includes('tokyo')) return NODES['Tokyo, JP'];
+  if (lower.includes('korea') || lower.includes(', kr') || lower.includes('seoul')) return NODES['Seoul, KR'];
+  if (lower.includes('germany') || lower.includes(', de') || lower.includes('munich') || lower.includes('frankfurt')) return NODES['Dresden, DE'];
+  if (lower.includes('singapore') || lower.includes(', sg')) return NODES['Singapore, SG'];
+  if (lower.includes('taiwan') || lower.includes(', tw')) return NODES['Taipei, TW'];
+  if (lower.includes('china') || lower.includes(', cn')) return NODES['Shenzhen, CN'];
+  if (lower.includes('sweden') || lower.includes(', se')) return NODES['Gothenburg, SE'];
+  if (lower.includes('brazil') || lower.includes(', br')) return NODES['São Paulo, BR'];
+  if (lower.includes('ireland') || lower.includes(', ie')) return NODES['Dublin, IE'];
+  if (lower.includes('usa') || lower.includes('united states') || lower.includes(', us') || lower.includes('new york') || lower.includes('los angeles')) return NODES['Chicago, US'];
 
-  return isDest ? NODES['Chicago, US'] : { lat: 21.0, lon: 79.0, name: locName, country: 'Global Hub', code: 'HUB' };
+  // Deterministic coordinate spread for any other custom location
+  let hash = 0;
+  for (let i = 0; i < lower.length; i++) hash = (hash * 31 + lower.charCodeAt(i)) % 10000;
+  const lat = -30 + (hash % 80);
+  const lon = -100 + ((hash * 7) % 240);
+  return { lat, lon, name: locName, country: locName, code: locName.slice(0, 3).toUpperCase() };
 };
 
 // Active Chokepoints and Geopolitical Conflict/Disaster Zones

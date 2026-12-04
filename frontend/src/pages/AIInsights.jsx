@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bot, ArrowRight, ShieldAlert, Cpu, CheckCircle2, RefreshCw, Send, Sparkles } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
+import { askCopilot } from '../services/api';
 import { synthesizeRiskData, getSuppliersData, getProductsData } from '../utils/riskSynthesis';
 
 const PRESET_QUERIES = [
@@ -10,7 +11,7 @@ const PRESET_QUERIES = [
   { title: "Evaluate Red Sea missile attacks and Cape of Good Hope rerouting", supplier: "SUP004", product: "P002" }
 ];
 
-export default function AIInsights({ onNavigateToAnalysis }) {
+export default function AIInsights({ onNavigateToAnalysis, initialPrompt = '' }) {
   const [suppliers, setSuppliers] = useState(() => getSuppliersData());
   const [products, setProducts]   = useState(() => getProductsData());
 
@@ -28,10 +29,16 @@ export default function AIInsights({ onNavigateToAnalysis }) {
   const [selectedPreset, setSelectedPreset] = useState(0);
   const [insightData, setInsightData] = useState(() => synthesizeRiskData('SUP001', 'P001'));
   const [loading, setLoading] = useState(false);
-  const [customQuestion, setCustomQuestion] = useState('');
+  const [customQuestion, setCustomQuestion] = useState(initialPrompt || '');
   const [chatLog, setChatLog] = useState([]);
   const [isAnswering, setIsAnswering] = useState(false);
   const chatEndRef = useRef(null);
+
+  useEffect(() => {
+    if (initialPrompt) {
+      setCustomQuestion(initialPrompt);
+    }
+  }, [initialPrompt]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -74,39 +81,31 @@ export default function AIInsights({ onNavigateToAnalysis }) {
 
     try {
       const analysis = insightData || synthesizeRiskData(selectedSupplierId, selectedProductId);
-      const riskScore = analysis?.risk_assessment?.risk_score || 85;
-      const riskLvl = analysis?.risk_assessment?.risk_level || 'Critical';
-      const delayRate = Math.round((analysis?.supplier?.delay_rate || 0.35) * 100);
-      const bufferDays = analysis?.features_evaluated?.inventory_days || 6.2;
-      const topDriver = analysis?.shap_explanation?.top_drivers?.[0]?.feature || 'Supplier Delay Rate';
-      const stockoutDay = analysis?.demand_forecast?.estimated_stockout_day || 7;
-      const totalDemand = analysis?.demand_forecast?.total_projected_demand || 907;
-      const backupSupName = suppliers.find(s => s.supplier_id !== selectedSupplierId && (s.reliability || 0) > 0.85)?.supplier_name || 'Nexis Microelectronics';
+      const contextPayload = {
+        supplier: analysis?.supplier || supObj,
+        product: analysis?.product || prodObj,
+        risk_assessment: analysis?.risk_assessment,
+        shap_drivers: analysis?.shap_explanation?.top_drivers,
+        features_evaluated: analysis?.features_evaluated,
+        demand_forecast: analysis?.demand_forecast,
+        strategic_recommendation: analysis?.ai_insights?.strategic_recommendation,
+        all_suppliers: suppliers.map(s => ({
+          id: s.supplier_id,
+          name: s.supplier_name,
+          origin: s.location,
+          destination: s.destination,
+          reliability: s.reliability,
+          delay_rate: s.delay_rate
+        }))
+      };
 
-      const qLower = userQ.toLowerCase();
-      let copilotResponse = '';
-
-      if (qLower.includes('war') || qLower.includes('red sea') || qLower.includes('conflict') || qLower.includes('missile') || qLower.includes('geopoliti')) {
-        copilotResponse = `Geopolitical Risk Assessment — ${supObj.supplier_name}: Red Sea missile strikes and Bab el-Mandeb threats have forced 85% of container fleet traffic to divert via Cape of Good Hope, adding +12 to +16 days to standard lead times. For ${supObj.supplier_name} shipping ${prodObj.product_name} from ${supObj.location}, current disruption risk is elevated at ${riskScore}% (${riskLvl}). With ${bufferDays} days of inventory buffer remaining, stockout is projected by Day ${stockoutDay}. Recommended directive: activate air freight bridge corridors and place emergency purchase orders 14 days in advance.`;
-      } else if (qLower.includes('disaster') || qLower.includes('typhoon') || qLower.includes('storm') || qLower.includes('weather') || qLower.includes('climate')) {
-        copilotResponse = `Climate Disruption Assessment — ${supObj.supplier_name}: Super Typhoon Yagi and ongoing Pacific storm systems are causing 5–8 day port berth delays across Southeast Asian hubs. ${supObj.supplier_name}'s delay rate is currently ${delayRate}% with ${bufferDays} days of buffer inventory for ${prodObj.product_name}. Stockout is imminent by Day ${stockoutDay} if replenishment isn't initiated within 48 hours. Strategic directive: pre-position stock from ${backupSupName} (${suppliers.find(s => s.supplier_name === backupSupName)?.location || 'Europe'}) to avoid maritime route exposure.`;
-      } else if (qLower.includes('stockout') || qLower.includes('inventory') || qLower.includes('demand') || qLower.includes('buffer') || qLower.includes('stock')) {
-        copilotResponse = `Inventory Vulnerability Report — ${prodObj.product_name}: Current stock stands at ${analysis?.demand_forecast?.current_stock || 420} units (${bufferDays} days coverage). The 14-day demand forecast is ${totalDemand} units, creating a projected gap of ${Math.max(0, totalDemand - (analysis?.demand_forecast?.current_stock || 420))} units. Stockout is predicted on Day ${stockoutDay}. Recommended action: initiate emergency safety stock reorder of +${Math.max(300, Math.round(totalDemand * 0.6))} units from ${backupSupName} with expedited freight to bridge the coverage window.`;
-      } else if (qLower.includes('shap') || qLower.includes('explainab') || qLower.includes('why') || qLower.includes('reason') || qLower.includes('cause')) {
-        copilotResponse = `SHAP Root-Cause Breakdown — ${supObj.supplier_name}: The XGBoost model identifies "${topDriver}" as the primary disruption driver (impact: +${analysis?.shap_explanation?.top_drivers?.[0]?.impact?.toFixed(3) || '0.247'}). Secondary contributors are ${analysis?.shap_explanation?.top_drivers?.[1]?.feature || 'Low Inventory Coverage'} and ${analysis?.shap_explanation?.top_drivers?.[2]?.feature || 'Transit Route Risk'}. The historical delay rate of ${delayRate}% significantly exceeds the 15% SLA threshold, compounded by ${supObj.average_lead_time || 24}-day lead times and low buffer coverage.`;
-      } else if (qLower.includes('compari') || qLower.includes('backup') || qLower.includes('alternative') || qLower.includes('switch') || qLower.includes('diversif')) {
-        const altSup = suppliers.find(s => s.supplier_id !== selectedSupplierId && (s.reliability || 0) > 0.85) || suppliers[1];
-        copilotResponse = `Comparative Vendor Analysis: ${supObj.supplier_name} (${selectedSupplierId}) currently operates at ${riskScore}% disruption risk with a ${delayRate}% delay rate and ${supObj.average_lead_time || 24}-day average lead time. Switching to ${altSup.supplier_name} (${altSup.supplier_id}) would yield: Reliability: ${Math.round((altSup.reliability || 0.9) * 100)}% (+${Math.round(((altSup.reliability || 0.9) - (supObj.reliability || 0.6)) * 100)} pp), Delay Rate: ${Math.round((altSup.delay_rate || 0.06) * 100)}% (−${Math.round(((supObj.delay_rate || 0.3) - (altSup.delay_rate || 0.06)) * 100)} pp), Lead Time: ${altSup.average_lead_time || 12} days. Recommended: allocate 40% of ${prodObj.product_name} orders to ${altSup.supplier_name} immediately.`;
-      } else if (qLower.includes('panama') || qLower.includes('canal') || qLower.includes('drought') || qLower.includes('suez')) {
-        copilotResponse = `Canal & Route Disruption Analysis: The Panama Canal drought has reduced daily vessel transit capacity from 36 to 24 ships, creating 7–9 day queue backlogs for Pacific-to-Atlantic shipping lanes. The Suez Canal (Red Sea corridor) remains under active missile threat, diverting ships around Africa (+14d). For ${supObj.supplier_name} at ${supObj.location}, the net impact on ${prodObj.product_name} transit is an estimated +10 to +16 day delay. Directive: pre-route cargo via intermodal land bridge alternatives or switch to European sourcing via ${backupSupName}.`;
-      } else {
-        copilotResponse = `Supply Chain Copilot Synthesis — ${supObj.supplier_name} & ${prodObj.product_name}: ML inference flags ${riskScore}% ${riskLvl} disruption probability. Primary SHAP driver: "${topDriver}". Historical delay rate: ${delayRate}% (avg lead time ${supObj.average_lead_time || 20}d). Inventory buffer: ${bufferDays} days vs. ${totalDemand}-unit 14-day demand. ${stockoutDay <= 7 ? `URGENT: Stockout projected Day ${stockoutDay}.` : `Stockout risk moderate — monitor through Day ${stockoutDay}.`} Strategic directive: ${analysis?.ai_insights?.strategic_recommendation || `Reallocate 40% procurement to ${backupSupName}.`}`;
-      }
+      const res = await askCopilot(userQ, contextPayload);
 
       setChatLog(prev => [...prev, {
-        sender: 'ai', text: copilotResponse,
+        sender: 'ai',
+        text: res.answer,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        source: analysis?.ai_insights?.source || 'Llama-3.3 + SHAP Synthesis Engine'
+        source: res.source || 'Groq Llama-3.3 + Random Forest SHAP Engine'
       }]);
     } catch (err) {
       const fallback = synthesizeRiskData(selectedSupplierId, selectedProductId);
@@ -114,7 +113,7 @@ export default function AIInsights({ onNavigateToAnalysis }) {
         sender: 'ai',
         text: `Analysis complete: ${fallback.supplier?.supplier_name} supplying ${fallback.product?.product_name} exhibits ${fallback.risk_assessment?.risk_score}% disruption risk. ${fallback.ai_insights?.strategic_recommendation}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        source: 'Deterministic Inference Engine'
+        source: 'Random Forest Synthesis Fallback'
       }]);
     } finally {
       setIsAnswering(false);

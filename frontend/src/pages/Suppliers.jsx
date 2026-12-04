@@ -15,7 +15,7 @@ import {
   Boxes 
 } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
-import { fetchSuppliers, createSupplier } from '../services/api';
+import { fetchSuppliers, createSupplier, analyzeCorridor } from '../services/api';
 import { getProductsData, getSuppliersData, synthesizeRiskData } from '../utils/riskSynthesis';
 
 export default function Suppliers({ onNavigateToAnalysis }) {
@@ -34,22 +34,12 @@ export default function Suppliers({ onNavigateToAnalysis }) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newSupplier, setNewSupplier] = useState({
     supplier_name: '',
-    location: 'Pune, IN',
-    destination: 'Chicago, US',
+    item_name: '',
+    location: '',
+    destination: '',
     tier: 'Tier 1',
-    component_id: 'P001',
     transport_mode: 'Maritime',
-    transit_corridor: 'Indian Ocean & Suez / Cape Maritime Corridor',
-    average_lead_time: 18,
-    lead_time_variance: 4.2,
-    reliability: 0.76,
-    delay_rate: 0.32,
-    route_risk: 0.68,
-    inventory_days: 7.5,
-    current_stock: 450,
-    capacity: 45000,
-    country_risk: 0.35,
-    hazard_factor: 'Red Sea Missile Threats & Port Berth Delays'
+    current_stock: 450
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recentlyAddedSup, setRecentlyAddedSup] = useState(null);
@@ -70,33 +60,50 @@ export default function Suppliers({ onNavigateToAnalysis }) {
 
   const handleAddSupplierSubmit = async (e) => {
     e.preventDefault();
-    if (!newSupplier.supplier_name.trim()) return;
+    if (!newSupplier.supplier_name.trim() || !newSupplier.location.trim() || !newSupplier.destination.trim()) return;
     setIsSubmitting(true);
     try {
-      const res = await createSupplier(newSupplier);
-      const created = res?.supplier || newSupplier;
+      // Autonomous AI + ML corridor & threat evaluation (weather, geopolitics, disasters, delays)
+      const aiAnalysis = await analyzeCorridor({
+        supplier_name: newSupplier.supplier_name,
+        item_name: newSupplier.item_name || 'General Supply Item',
+        origin: newSupplier.location,
+        destination: newSupplier.destination,
+        transport_mode: newSupplier.transport_mode,
+        current_stock: newSupplier.current_stock
+      });
+
+      const intel = aiAnalysis?.corridor_intelligence || {};
+      const enrichedPayload = {
+        ...newSupplier,
+        item_name: newSupplier.item_name || 'General Supply Item',
+        transit_corridor: intel.transit_corridor || `${newSupplier.location} → ${newSupplier.destination}`,
+        hazard_factor: intel.hazard_factor || 'Monitored Corridor Operations',
+        route_risk: intel.route_risk ?? 0.45,
+        country_risk: intel.country_risk ?? 0.30,
+        delay_rate: intel.delay_rate ?? 0.18,
+        reliability: intel.reliability ?? 0.82,
+        average_lead_time: intel.average_lead_time ?? 16,
+        lead_time_variance: intel.lead_time_variance ?? 3.0,
+        recommended_action: intel.recommended_action,
+        alternate_route: intel.alternate_route,
+        intelligence_source: intel.intelligence_source
+      };
+
+      const res = await createSupplier(enrichedPayload);
+      const created = res?.supplier || enrichedPayload;
       setSuppliers(getSuppliersData());
       setRecentlyAddedSup(created);
       setShowAddModal(false);
       // Reset form
       setNewSupplier({
         supplier_name: '',
-        location: 'Pune, IN',
-        destination: 'Chicago, US',
+        item_name: '',
+        location: '',
+        destination: '',
         tier: 'Tier 1',
-        component_id: 'P001',
         transport_mode: 'Maritime',
-        transit_corridor: 'Indian Ocean & Suez / Cape Maritime Corridor',
-        average_lead_time: 18,
-        lead_time_variance: 4.2,
-        reliability: 0.76,
-        delay_rate: 0.32,
-        route_risk: 0.68,
-        inventory_days: 7.5,
-        current_stock: 450,
-        capacity: 45000,
-        country_risk: 0.35,
-        hazard_factor: 'Red Sea Missile Threats & Port Berth Delays'
+        current_stock: 450
       });
     } catch (err) {
       console.error('Failed to add supplier:', err);
@@ -373,11 +380,11 @@ export default function Suppliers({ onNavigateToAnalysis }) {
 
             <form onSubmit={handleAddSupplierSubmit} className="space-y-4 text-xs">
               
-              {/* Section 1: Supplier Identification */}
+              {/* Section 1: Supplier & Supply Item */}
               <div className="space-y-3 p-3.5 rounded bg-zinc-950/70 border border-zinc-800/80">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
                   <Boxes className="w-3.5 h-3.5 text-zinc-400" />
-                  1. Supplier Identity & Component Sourced
+                  1. Supplier Identity & Supply Item
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -386,7 +393,7 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Tata Advanced Systems / Foxconn Precision"
+                      placeholder="e.g. Cape Minerals Ltd., Kabul Agro, Yangon Textiles..."
                       value={newSupplier.supplier_name}
                       onChange={(e) => setNewSupplier({...newSupplier, supplier_name: e.target.value})}
                       className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
@@ -407,26 +414,29 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                 </div>
 
                 <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Component / Part Number Supplied</label>
-                  <select
-                    value={newSupplier.component_id}
-                    onChange={(e) => setNewSupplier({...newSupplier, component_id: e.target.value})}
+                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Supply Item / Component (Any Product or Material)</label>
+                  <input
+                    type="text"
+                    required
+                    list="supply-item-suggestions"
+                    placeholder="e.g. Lithium Battery Cells, Medical Vaccines, Steel Coils, Industrial Controller X1..."
+                    value={newSupplier.item_name}
+                    onChange={(e) => setNewSupplier({...newSupplier, item_name: e.target.value})}
                     className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                  >
+                  />
+                  <datalist id="supply-item-suggestions">
                     {products.map(p => (
-                      <option key={p.product_id} value={p.product_id}>
-                        {p.product_id} — {p.product_name} ({p.category})
-                      </option>
+                      <option key={p.product_id} value={p.product_name} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
 
-              {/* Section 2: Route, Source, Destination & Mode */}
+              {/* Section 2: Any Origin -> Any Destination */}
               <div className="space-y-3 p-3.5 rounded bg-zinc-950/70 border border-zinc-800/80">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
                   <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-                  2. Route Logistics (Source &rarr; Destination Telematics)
+                  2. Global Origin &rarr; Destination Route (Anywhere Worldwide)
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -435,28 +445,26 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Pune, IN or Tokyo, JP"
+                      placeholder="e.g. Johannesburg, South Africa or Yangon, Myanmar"
                       value={newSupplier.location}
                       onChange={(e) => setNewSupplier({...newSupplier, location: e.target.value})}
                       className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
                     />
                   </div>
                   <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Destination Warehouse / DC</label>
-                    <select
+                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Destination (City, Country)</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Kabul, Afghanistan, Rotterdam, NL, or Chicago, US"
                       value={newSupplier.destination}
                       onChange={(e) => setNewSupplier({...newSupplier, destination: e.target.value})}
                       className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                    >
-                      <option value="Chicago, US">Central Hub Chicago (ORD)</option>
-                      <option value="Newark, US">East Coast Port/Air DC (EWR)</option>
-                      <option value="Reno, US">West Coast Automated DC (RNO)</option>
-                      <option value="Dallas, US">South Inland Intermodal (DFW)</option>
-                    </select>
+                    />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Transport Mode</label>
                     <select
@@ -466,101 +474,30 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                     >
                       <option value="Maritime">Maritime (Ocean Freight)</option>
                       <option value="Air Freight">Air Freight (Expedited)</option>
+                      <option value="Land / Rail">Land / Cross-Border Rail &amp; Road</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Route Vulnerability Risk (0.0–1.0)</label>
+                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Current Inventory Stock (Units)</label>
                     <input
                       type="number"
-                      step="0.05"
-                      min="0.05"
-                      max="0.99"
-                      value={newSupplier.route_risk}
-                      onChange={(e) => setNewSupplier({...newSupplier, route_risk: Number(e.target.value)})}
+                      min="0"
+                      value={newSupplier.current_stock}
+                      onChange={(e) => setNewSupplier({...newSupplier, current_stock: Number(e.target.value)})}
                       className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Transit Corridor Name</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Indo-Pacific Maritime Corridor"
-                      value={newSupplier.transit_corridor}
-                      onChange={(e) => setNewSupplier({...newSupplier, transit_corridor: e.target.value})}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white text-xs"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Section 3: Operational Telemetry & Disaster Exposure */}
-              <div className="space-y-3 p-3.5 rounded bg-zinc-950/70 border border-zinc-800/80">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-red-400" />
-                  3. Operational Performance & Disruption Indicators (Fed into ML)
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Historical Delay Rate</label>
-                    <input
-                      type="number"
-                      step="0.02"
-                      min="0.01"
-                      max="0.99"
-                      value={newSupplier.delay_rate}
-                      onChange={(e) => setNewSupplier({...newSupplier, delay_rate: Number(e.target.value)})}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono font-bold text-red-400"
-                    />
-                    <span className="text-[10px] text-zinc-500 font-mono">{Math.round(newSupplier.delay_rate * 100)}% delays</span>
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">SLA Reliability</label>
-                    <input
-                      type="number"
-                      step="0.02"
-                      min="0.10"
-                      max="0.99"
-                      value={newSupplier.reliability}
-                      onChange={(e) => setNewSupplier({...newSupplier, reliability: Number(e.target.value)})}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono font-bold text-emerald-400"
-                    />
-                    <span className="text-[10px] text-zinc-500 font-mono">{Math.round(newSupplier.reliability * 100)}% reliability</span>
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Avg Lead Time (days)</label>
-                    <input
-                      type="number"
-                      min="2"
-                      max="90"
-                      value={newSupplier.average_lead_time}
-                      onChange={(e) => setNewSupplier({...newSupplier, average_lead_time: Number(e.target.value)})}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Inventory Days Buffer</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="1"
-                      max="60"
-                      value={newSupplier.inventory_days}
-                      onChange={(e) => setNewSupplier({...newSupplier, inventory_days: Number(e.target.value)})}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-zinc-400 mb-1 font-mono text-[11px]">Active External Hazard / Disruption Driver</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Red Sea Missile Attacks, Typhoon Port Delays, Panama Canal Drought Cap, or Normal Operations"
-                    value={newSupplier.hazard_factor}
-                    onChange={(e) => setNewSupplier({...newSupplier, hazard_factor: e.target.value})}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-1.5 text-white focus:outline-none focus:border-white font-medium"
-                  />
+              {/* Section 3: Autonomous AI/ML Notice */}
+              <div className="p-3.5 rounded bg-emerald-950/20 border border-emerald-500/30 flex items-start gap-2.5">
+                <Activity className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <div className="text-[11px] text-zinc-300 leading-relaxed">
+                  <span className="font-bold text-emerald-400 font-mono uppercase block mb-0.5">
+                    Autonomous AI &amp; Random Forest Evaluation
+                  </span>
+                  You do not need to enter delay rates, reliability scores, or hazard drivers. Upon submission, SupplySense AI automatically analyzes weather, geopolitical stability, disasters, port/border congestion, and predicts disruption risk &amp; route optimizations.
                 </div>
               </div>
 
@@ -575,9 +512,9 @@ export default function Suppliers({ onNavigateToAnalysis }) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono transition-colors shadow-sm"
+                  className="px-5 py-2 rounded bg-white text-black hover:bg-zinc-200 font-bold font-mono transition-colors shadow-sm disabled:opacity-60"
                 >
-                  {isSubmitting ? 'Registering...' : 'Save & Compute Disruption Profile'}
+                  {isSubmitting ? 'AI Analyzing Corridor & ML Risk...' : 'Analyze Route & Register Supplier'}
                 </button>
               </div>
             </form>

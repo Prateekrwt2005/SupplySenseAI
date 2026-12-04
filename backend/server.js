@@ -87,7 +87,7 @@ app.get('/api/dashboard/summary', async (req, res) => {
         severity: "HIGH",
         category: "SUPPLIER DISRUPTION",
         entity: "Supplier SUP001 (Global Components Ltd.)",
-        message: "86% Disruption risk probability flagged by XGBoost model due to delivery delays.",
+        message: "Disruption risk probability flagged by Random Forest model due to delivery delays.",
         timestamp: "1 hour ago"
       }
     ],
@@ -244,7 +244,7 @@ app.post('/api/risk/predict', async (req, res) => {
       risk_score: 86,
       risk_level: "Critical",
       status_color: "rose",
-      model_used: "XGBoost Classifier (Fallback Pipeline)",
+      model_used: "Random Forest Classifier (Fallback Pipeline)",
       evaluated_at: new Date().toISOString()
     }
   });
@@ -407,7 +407,7 @@ app.post('/api/analyze', async (req, res) => {
       risk_score: calculatedScore,
       risk_level: calculatedLevel,
       status_color: calculatedScore > 75 ? "rose" : (calculatedScore > 40 ? "amber" : "emerald"),
-      model_used: mlRiskProb !== null ? "XGBoost Classifier (ML Service)" : "Random Forest Classifier",
+      model_used: mlRiskProb !== null ? "Random Forest Classifier (ML Service)" : "Random Forest Classifier",
       data_source: "DataCo Supply Chain Dataset",
       evaluated_at: new Date().toISOString()
     },
@@ -525,6 +525,159 @@ app.get('/api/data-source', async (req, res) => {
     target_variable: "Late_delivery_risk (binary)",
     leakage_free: true,
     synthetic_ui_data: "Supplier/product display nodes (SUP001-SUP008, P001-P006) and live tracking are synthetic demo data, clearly labeled"
+  });
+});
+
+// 12. Autonomous Corridor & Threat Analysis (ML + Groq LLM)
+app.post('/api/analyze-corridor', async (req, res) => {
+  const payload = req.body || {};
+  const mlRes = await mlClient.analyzeCorridor(payload);
+  if (mlRes) {
+    return res.json(mlRes);
+  }
+
+  // Fallback regional assessment if ML microservice is offline
+  const origin = payload.origin || 'Origin';
+  const dest = payload.destination || 'Destination';
+  const mode = payload.transport_mode || 'Maritime';
+  const item = payload.item_name || 'Supply Item';
+  const combined = `${origin} ${dest}`.toLowerCase();
+  const isAir = mode.toLowerCase().includes('air');
+
+  const highRiskZones = ['red sea', 'yemen', 'afghanistan', 'kabul', 'myanmar', 'yangon', 'ukraine', 'russia', 'sudan', 'syria', 'taiwan', 'shenzhen', 'iran', 'hormuz'];
+  const medRiskZones = ['south africa', 'durban', 'cape town', 'johannesburg', 'india', 'mumbai', 'pune', 'brazil', 'panama', 'china', 'shanghai', 'malaysia', 'indonesia'];
+  const isHigh = highRiskZones.some(z => combined.includes(z));
+  const isMed = medRiskZones.some(z => combined.includes(z));
+
+  let routeRisk = isHigh ? 0.78 : isMed ? 0.52 : 0.22;
+  if (isAir) routeRisk = Math.max(0.12, Number((routeRisk * 0.55).toFixed(2)));
+  let delayRate = isHigh ? 0.36 : isMed ? 0.21 : 0.09;
+  if (isAir) delayRate = Math.max(0.05, Number((delayRate * 0.6).toFixed(2)));
+  const reliability = Number((1 - delayRate).toFixed(2));
+  const leadTime = isAir ? 4 : isHigh ? 26 : isMed ? 18 : 11;
+
+  res.json({
+    status: 'success',
+    corridor_intelligence: {
+      transit_corridor: `${origin} → ${dest} (${mode})`,
+      hazard_factor: isHigh
+        ? 'Active geopolitical border/corridor friction & transit chokepoint delays'
+        : isMed
+        ? 'Port berth congestion & seasonal weather variability'
+        : 'Normal Corridor Operations',
+      route_risk: routeRisk,
+      country_risk: isHigh ? 0.65 : isMed ? 0.35 : 0.15,
+      delay_rate: delayRate,
+      reliability,
+      average_lead_time: leadTime,
+      lead_time_variance: Number((leadTime * 0.22).toFixed(1)),
+      recommended_action: `Maintain 14-day safety buffer for ${item} and evaluate ${isAir ? 'dual-hub sourcing' : 'expedited air bridge'} between ${origin} and ${dest}.`,
+      alternate_route: isAir ? 'Regional Rail/Hub Bypass' : `Air Freight Express (${origin} → ${dest})`,
+      intelligence_source: 'Backend Corridor Risk Engine (ML Offline Fallback)'
+    }
+  });
+});
+
+// 13. AI Copilot Chat Endpoint (Groq Llama + ML Context)
+app.post('/api/copilot', async (req, res) => {
+  const payload = req.body || {};
+  const mlRes = await mlClient.askCopilot(payload);
+  if (mlRes && mlRes.answer) {
+    return res.json(mlRes);
+  }
+
+  const ctx = payload.context || {};
+  const sup = ctx.supplier || {};
+  const prod = ctx.product || {};
+  const risk = ctx.risk_assessment || {};
+  const shap = ctx.shap_drivers || [];
+  const topDriver = shap[0] || {};
+
+  res.json({
+    answer: `Based on the Random Forest evaluation for ${sup.supplier_name || 'the selected supplier'} shipping ${prod.product_name || 'the target item'} (${sup.location || 'Origin'} → ${sup.destination || 'Destination'}): Disruption probability is ${risk.risk_score ?? 'N/A'}% (${risk.risk_level || 'Evaluated'} risk). Strongest TreeSHAP driver: ${topDriver.feature || 'Shipping Mode'} [${topDriver.current_value || ''}]. Corridor factor: ${sup.hazard_factor || 'Standard monitoring'}. Recommendation: ${ctx.strategic_recommendation || 'Review alternate routing and safety stock buffers.'}`,
+    source: 'Random Forest + TreeSHAP Synthesis (Backend Fallback)'
+  });
+});
+
+// 14. Live Daily Supply Line News Feed (Google News RSS)
+app.get('/api/news', async (req, res) => {
+  const axios = require('axios');
+  const queryParam = (req.query.q || '').trim();
+  const searchQuery = queryParam
+    ? `${queryParam} supply chain shipping port disruption`
+    : 'global supply chain shipping port disruption geopolitical weather freight';
+
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`;
+
+  try {
+    const response = await axios.get(rssUrl, { timeout: 8000 });
+    const xml = response.data || '';
+    const items = [];
+    const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+    let match;
+    while ((match = itemRegex.exec(xml)) !== null && items.length < 18) {
+      const block = match[1];
+      const getTag = (tag) => {
+        const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+        return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
+      };
+      const title = getTag('title');
+      const link = getTag('link');
+      const pubDate = getTag('pubDate');
+      const source = getTag('source') || 'Global Logistics Wire';
+      const lower = title.toLowerCase();
+      let category = 'Logistics & Freight';
+      let severity = 'MEDIUM';
+      if (lower.includes('war') || lower.includes('attack') || lower.includes('missile') || lower.includes('sanction') || lower.includes('conflict') || lower.includes('blockade') || lower.includes('strike')) {
+        category = 'Geopolitical / Conflict';
+        severity = 'CRITICAL';
+      } else if (lower.includes('typhoon') || lower.includes('storm') || lower.includes('flood') || lower.includes('drought') || lower.includes('earthquake') || lower.includes('hurricane') || lower.includes('weather')) {
+        category = 'Weather & Disaster';
+        severity = 'HIGH';
+      } else if (lower.includes('port') || lower.includes('canal') || lower.includes('congestion') || lower.includes('delay') || lower.includes('tariff')) {
+        category = 'Port & Chokepoint';
+        severity = 'HIGH';
+      }
+
+      if (title) {
+        items.push({
+          id: `NEWS-${items.length + 1}`,
+          title,
+          link,
+          pubDate,
+          source,
+          category,
+          severity
+        });
+      }
+    }
+
+    if (items.length > 0) {
+      return res.json({
+        status: 'live',
+        query: queryParam || 'Global Supply Lines',
+        fetched_at: new Date().toISOString(),
+        articles: items
+      });
+    }
+  } catch (err) {
+    console.warn(`[Live News RSS Error]: ${err.message}`);
+  }
+
+  res.json({
+    status: 'cached',
+    query: queryParam || 'Global Supply Lines',
+    fetched_at: new Date().toISOString(),
+    articles: dbStore.disruption_events.map((evt, idx) => ({
+      id: evt.id || `EVT-${idx}`,
+      title: `${evt.title} — ${evt.impact}`,
+      link: '',
+      pubDate: new Date().toUTCString(),
+      source: 'SupplySense Threat Cache (Offline Fallback)',
+      category: evt.type,
+      severity: evt.severity,
+      description: evt.description
+    }))
   });
 });
 

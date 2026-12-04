@@ -8,6 +8,7 @@ import fallbackData from '../data/fallbackData.json';
 
 const STORAGE_KEYS = {
   SUPPLIERS: 'supplysense_custom_suppliers',
+  PRODUCTS: 'supplysense_custom_products',
   SHIPMENTS: 'supplysense_custom_shipments',
   INVENTORY: 'supplysense_custom_inventory',
   MITIGATION_HISTORY: 'supplysense_mitigation_history'
@@ -39,7 +40,7 @@ function saveStoredList(key, data) {
 
 // In-memory master stores
 let ALL_SUPPLIERS = loadStoredList(STORAGE_KEYS.SUPPLIERS, fallbackData.suppliers || []);
-let ALL_PRODUCTS  = [...(fallbackData.products || [])];
+let ALL_PRODUCTS  = loadStoredList(STORAGE_KEYS.PRODUCTS, fallbackData.products || []);
 let ALL_INVENTORY = loadStoredList(STORAGE_KEYS.INVENTORY, fallbackData.inventory || []);
 let ALL_SHIPMENTS = loadStoredList(STORAGE_KEYS.SHIPMENTS, fallbackData.shipments || []);
 let ALL_DISRUPTIONS = [...(fallbackData.disruption_events || [])];
@@ -184,8 +185,36 @@ export function addSupplier(data) {
   const nextNum = ALL_SUPPLIERS.length + 1;
   const newId = data.supplier_id || `SUP00${nextNum > 9 ? nextNum : '0' + nextNum}`;
   
-  const componentId = data.component_id || data.product_id || 'P001';
-  const targetProduct = ALL_PRODUCTS.find(p => p.product_id === componentId) || ALL_PRODUCTS[0];
+  const customItemName = (data.item_name || data.component_name || '').trim();
+  let componentId = data.component_id || data.product_id || '';
+  let targetProduct = ALL_PRODUCTS.find(p =>
+    p.product_id === componentId ||
+    (customItemName && p.product_name.toLowerCase() === customItemName.toLowerCase())
+  );
+
+  if (!targetProduct && customItemName) {
+    const nextProdNum = ALL_PRODUCTS.length + 1;
+    componentId = `P${String(nextProdNum).padStart(3, '0')}`;
+    targetProduct = {
+      product_id: componentId,
+      product_name: customItemName,
+      category: data.category || 'Custom Supply Item',
+      criticality: 'High',
+      unit_cost: Number(data.unit_cost) || 140.0,
+      unit_price: Number(data.unit_cost) || 140.0,
+      lead_time_days: Number(data.average_lead_time) || 18,
+      primary_supplier_id: newId,
+      backup_supplier_id: 'SUP002',
+      daily_consumption_rate: 45
+    };
+    ALL_PRODUCTS.push(targetProduct);
+    saveStoredList(STORAGE_KEYS.PRODUCTS, ALL_PRODUCTS);
+  } else if (!targetProduct) {
+    targetProduct = ALL_PRODUCTS[0];
+    componentId = targetProduct.product_id;
+  } else {
+    componentId = targetProduct.product_id;
+  }
   
   const origin = data.location || data.source || 'Shenzhen, CN';
   const destination = data.destination || 'Chicago, US';
@@ -195,8 +224,8 @@ export function addSupplier(data) {
   const reliability = Number(data.reliability != null ? data.reliability : 0.80);
   const avgLeadTime = Number(data.average_lead_time != null ? data.average_lead_time : 18);
   const leadTimeVariance = Number(data.lead_time_variance != null ? data.lead_time_variance : 3.5);
-  const inventoryDays = Number(data.inventory_days != null ? data.inventory_days : 8.5);
-  const currentStock = Number(data.current_stock != null ? data.current_stock : 550);
+  const currentStock = Number(data.current_stock != null ? data.current_stock : 450);
+  const inventoryDays = Number(data.inventory_days != null ? data.inventory_days : (currentStock / 45).toFixed(1));
   const countryRisk = Number(data.country_risk != null ? data.country_risk : 0.30);
   const corridor = data.transit_corridor || `${origin} → ${destination} Corridor`;
   const hazardFactor = data.hazard_factor || data.disruption_cause || (routeRisk > 0.6 ? 'Elevated Transit Risk & Chokepoint Congestion' : 'Standard Scheduled Operations');
@@ -222,6 +251,9 @@ export function addSupplier(data) {
     inventory_days: inventoryDays,
     current_stock: currentStock,
     hazard_factor: hazardFactor,
+    recommended_action: data.recommended_action || null,
+    alternate_route: data.alternate_route || null,
+    intelligence_source: data.intelligence_source || 'Random Forest + Corridor Analysis',
     is_custom: true
   };
 
